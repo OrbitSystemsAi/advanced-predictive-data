@@ -1,3 +1,5 @@
+"use client";
+
 import {useEffect,useRef,useState} from "react";
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
@@ -24,7 +26,12 @@ export default function NodeCloud(){
     if(!mount)return;
     const reduceMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let renderer;
-    try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:"high-performance"})}catch{setFallback(true);return}
+    try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:"high-performance"})}catch{
+      // WebGL capability is only known after the client mount attempt.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setFallback(true);
+      return;
+    }
     renderer.setClearColor(0x000000,0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio,window.innerWidth<700?1.35:1.8));
     renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -107,6 +114,7 @@ export default function NodeCloud(){
     const cameraSpaceCore=new THREE.Vector3();
     let active=null;
     let frame=0;
+    let running=false;
 
     const resize=()=>{
       const {clientWidth:width,clientHeight:height}=mount;
@@ -147,10 +155,11 @@ export default function NodeCloud(){
     renderer.domElement.addEventListener("wheel",zoomNearCore,{passive:false});
 
     resetRef.current=()=>{camera.position.set(0,.1,10.5);controls.target.set(0,0,0);controls.update()};
-    const clock=new THREE.Clock();
+    const animationStarted=performance.now();
     const render=()=>{
+      if(!running)return;
       frame=requestAnimationFrame(render);
-      const elapsed=clock.getElapsedTime();
+      const elapsed=(performance.now()-animationStarted)/1000;
       if(!reduceMotion){core.scale.setScalar(1+Math.sin(elapsed*2.2)*.08);halo.rotation.y=elapsed*.035}
       controls.update();
       raycaster.setFromCamera(pointer,camera);
@@ -163,12 +172,21 @@ export default function NodeCloud(){
       }
       renderer.render(scene,camera);
     };
-    render();
+    const start=()=>{
+      if(running)return;
+      running=true;
+      render();
+    };
+    const stop=()=>{
+      running=false;
+      cancelAnimationFrame(frame);
+    };
+    start();
 
-    const visibility=()=>{if(document.hidden)cancelAnimationFrame(frame);else render()};
+    const visibility=()=>{if(document.hidden)stop();else start()};
     document.addEventListener("visibilitychange",visibility);
     return()=>{
-      cancelAnimationFrame(frame);
+      stop();
       document.removeEventListener("visibilitychange",visibility);
       renderer.domElement.removeEventListener("pointermove",updatePointer);
       renderer.domElement.removeEventListener("pointerleave",leave);
